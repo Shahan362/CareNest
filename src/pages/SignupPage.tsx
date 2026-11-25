@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Control, FieldValues, Path, PathValue, useForm, UseFormReturn } from 'react-hook-form';
+import { Control, FieldValues, Path, useForm, UseFormReturn } from 'react-hook-form';
 import * as z from 'zod';
 import { Building2, HeartPulse, MailCheck, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,6 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { supabase, ROLE_HOME, type Role } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import AgencyPicker, { type AgencyOption } from '@/components/agency/AgencyPicker';
 
 
 const ROLES: { value: Role; label: string; icon: React.ElementType; blurb: string }[] = [
@@ -60,11 +59,8 @@ const passwordsMatchError = { message: 'Passwords do not match.', path: ['confir
 
 const name = (label: string) => z.string().trim().min(1, `${label} is required.`);
 const email = z.string().trim().email('Please enter a valid email address.');
-// The agency is picked from the list (agencyId) or, as an alternative, typed as a code.
-const agencyFields = { agencyId: z.string(), agencyCode: z.string().trim() };
-const agencyChosen = <T extends { agencyId?: string; agencyCode?: string }>(d: T) => !!d.agencyId || !!d.agencyCode;
-const agencyChosenError = { message: 'Please choose your agency.', path: ['agencyId'] };
-const agencyDefaults = { agencyId: '', agencyCode: '' };
+// Caregivers and patients join their first agency with the code the agency gives them.
+const agencyCode = z.string().trim().min(1, 'Agency code is required. Ask your agency for it.');
 
 const passwordDefaults = { password: '', confirmPassword: '', acceptTerms: false };
 
@@ -93,11 +89,10 @@ const caregiverSchema = z
     lastName: name('Last name'),
     email,
     phone,
-    ...agencyFields,
+    agencyCode,
     ...passwordFields,
   })
-  .refine(passwordsMatch, passwordsMatchError)
-  .refine(agencyChosen, agencyChosenError);
+  .refine(passwordsMatch, passwordsMatchError);
 
 const patientSchema = z
   .object({
@@ -108,11 +103,10 @@ const patientSchema = z
     phone,
     address: z.string().trim().min(5, 'Please enter your full address.'),
     postcode,
-    ...agencyFields,
+    agencyCode,
     ...passwordFields,
   })
-  .refine(passwordsMatch, passwordsMatchError)
-  .refine(agencyChosen, agencyChosenError);
+  .refine(passwordsMatch, passwordsMatchError);
 
 // ---------- Reusable fields ----------
 
@@ -176,66 +170,6 @@ function PasswordSection<T extends FieldValues>({ control }: { control: Control<
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide pt-2">{children}</h3>
 );
-
-// ---------- Agency choice (caregivers and patients) ----------
-
-type AgencyFormValues = FieldValues & { agencyId?: string; agencyCode?: string };
-
-/** Pick the agency from a searchable list; typing the agency code is the alternative. */
-function AgencyChoice<T extends AgencyFormValues>({ form }: { form: UseFormReturn<T> }) {
-  const [picked, setPicked] = useState<AgencyOption | null>(null);
-  const [useCode, setUseCode] = useState(false);
-  const set = (field: 'agencyId' | 'agencyCode', v: string) =>
-    form.setValue(field as Path<T>, v as PathValue<T, Path<T>>, { shouldValidate: form.formState.isSubmitted });
-  const errors = form.formState.errors as Record<string, { message?: string } | undefined>;
-  const error = errors.agencyId?.message;
-
-  if (useCode) {
-    return (
-      <div className="space-y-2">
-        <TextField control={form.control} name={'agencyCode' as Path<T>} label="Agency code" placeholder="e.g. 6LFEH4BP" />
-        {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-        <button
-          type="button"
-          className="text-sm font-medium text-primary hover:underline"
-          onClick={() => {
-            set('agencyCode', '');
-            setUseCode(false);
-          }}
-        >
-          Choose from the list instead
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-2">
-      <label htmlFor="agency-search" className="text-sm font-medium">Find your agency</label>
-      <AgencyPicker
-        id="agency-search"
-        value={picked}
-        invalid={!!error}
-        onChange={(a) => {
-          setPicked(a);
-          set('agencyId', a?.id ?? '');
-        }}
-      />
-      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-      <button
-        type="button"
-        className="text-sm font-medium text-primary hover:underline"
-        onClick={() => {
-          setPicked(null);
-          set('agencyId', '');
-          setUseCode(true);
-        }}
-      >
-        I have an agency code instead
-      </button>
-    </div>
-  );
-}
 
 // ---------- Role forms ----------
 
@@ -330,7 +264,7 @@ const AdminSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
 const CaregiverSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
   const form = useForm<z.infer<typeof caregiverSchema>>({
     resolver: zodResolver(caregiverSchema),
-    defaultValues: { firstName: '', lastName: '', email: '', phone: '', ...agencyDefaults, ...passwordDefaults },
+    defaultValues: { firstName: '', lastName: '', email: '', phone: '', agencyCode: '', ...passwordDefaults },
   });
   const c = form.control;
   const submit = useSignupSubmit(form, onSubmit);
@@ -344,12 +278,12 @@ const CaregiverSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => 
             email: d.email,
             password: d.password,
             displayName: d.firstName,
-            agencyCode: d.agencyId ? undefined : d.agencyCode,
+            agencyCode: d.agencyCode,
             metadata: {
               first_name: d.firstName,
               last_name: d.lastName,
               phone: d.phone,
-              ...(d.agencyId ? { agency_id: d.agencyId } : { agency_code: d.agencyCode }),
+              agency_code: d.agencyCode,
             },
           }),
         )}
@@ -367,7 +301,7 @@ const CaregiverSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => 
         </div>
 
         <SectionTitle>Your agency</SectionTitle>
-        <AgencyChoice form={form} />
+        <TextField control={c} name="agencyCode" label="Agency code" placeholder="Given to you by your agency, e.g. 6LFEH4BP" />
 
         <SectionTitle>Account security</SectionTitle>
         <PasswordSection control={c} />
@@ -384,7 +318,7 @@ const PatientSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
   const form = useForm<z.infer<typeof patientSchema>>({
     resolver: zodResolver(patientSchema),
     defaultValues: {
-      firstName: '', lastName: '', dateOfBirth: '', email: '', phone: '', address: '', postcode: '', ...agencyDefaults,
+      firstName: '', lastName: '', dateOfBirth: '', email: '', phone: '', address: '', postcode: '', agencyCode: '',
       ...passwordDefaults,
     },
   });
@@ -400,7 +334,7 @@ const PatientSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
             email: d.email,
             password: d.password,
             displayName: d.firstName,
-            agencyCode: d.agencyId ? undefined : d.agencyCode,
+            agencyCode: d.agencyCode,
             metadata: {
               first_name: d.firstName,
               last_name: d.lastName,
@@ -408,7 +342,7 @@ const PatientSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
               phone: d.phone,
               address: d.address,
               postcode: d.postcode,
-              ...(d.agencyId ? { agency_id: d.agencyId } : { agency_code: d.agencyCode }),
+              agency_code: d.agencyCode,
             },
           }),
         )}
@@ -429,7 +363,7 @@ const PatientSignupForm: React.FC<{ onSubmit: OnSubmit }> = ({ onSubmit }) => {
         <TextField control={c} name="postcode" label="Postcode" autoComplete="postal-code" />
 
         <SectionTitle>Your care agency</SectionTitle>
-        <AgencyChoice form={form} />
+        <TextField control={c} name="agencyCode" label="Agency code" placeholder="Given to you by your agency, e.g. 6LFEH4BP" />
 
         <SectionTitle>Account security</SectionTitle>
         <PasswordSection control={c} />
@@ -462,7 +396,7 @@ const SignupPage: React.FC = () => {
     const takenMessage =
       r === 'admin'
         ? 'An account with this email already exists.'
-        : 'This email already has a CareNest account. Sign in, then choose "Switch or join agency" to add this agency.';
+        : 'This email already has a CareNest account. Sign in, then choose "Switch or join agency" to add this agency with its code.';
 
     // Check the agency code first so we can show a clear error on that field.
     if (code) {

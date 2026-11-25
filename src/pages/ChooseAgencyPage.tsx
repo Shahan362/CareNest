@@ -31,7 +31,7 @@ const ChooseAgencyPage: React.FC = () => {
   const [showJoin, setShowJoin] = useState(false);
   const [code, setCode] = useState('');
   const [picked, setPicked] = useState<AgencyOption | null>(null);
-  const [useCode, setUseCode] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [joinRole, setJoinRole] = useState<'caregiver' | 'patient'>('caregiver');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -64,13 +64,14 @@ const ChooseAgencyPage: React.FC = () => {
 
   const join = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (useCode ? code.trim().length < 4 : !picked) return toast.error(useCode ? 'Please enter the agency code.' : 'Please choose the agency.');
+    setJoinError(null);
+    if (code.trim().length < 4) return setJoinError('Please enter the agency code. The agency gives it to you.');
     try {
-      const role = await joinAgency.mutateAsync(useCode ? { code, role: joinRole } : { agencyId: picked!.id, role: joinRole });
+      const role = await joinAgency.mutateAsync({ agencyId: picked?.id, code, role: joinRole });
       toast.success('Agency added. You can switch between your agencies at any time.');
       navigate(ROLE_HOME[role]);
     } catch (err) {
-      toast.error((err as Error).message);
+      setJoinError((err as Error).message);
     }
   };
 
@@ -185,44 +186,36 @@ const ChooseAgencyPage: React.FC = () => {
             <form onSubmit={join} className="space-y-4" noValidate>
               <div>
                 <h2 className="font-semibold">Join another agency</h2>
-                <p className="text-sm text-gray-600">Find the agency by name, branch or postcode. You keep the same email and password.</p>
+                <p className="text-sm text-gray-600">
+                  You need the agency's code: ask the agency's office for it. You keep the same email and password.
+                </p>
               </div>
-              {useCode ? (
-                <div>
-                  <Label htmlFor="join-code">Agency code</Label>
-                  <Input
-                    id="join-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder="e.g. 6LFEH4BP"
-                    className="mt-1 font-mono tracking-wider"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                  />
-                  <button type="button" onClick={() => setUseCode(false)} className="mt-2 text-sm font-medium text-primary hover:underline">
-                    Choose from the list instead
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <Label htmlFor="join-agency">Agency</Label>
-                  <div className="mt-1">
-                    <AgencyPicker id="join-agency" value={picked} onChange={setPicked} />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPicked(null);
-                      setUseCode(true);
-                    }}
-                    className="mt-2 text-sm font-medium text-primary hover:underline"
-                  >
-                    I have an agency code instead
-                  </button>
-                </div>
-              )}
               <div>
-                <Label>I am joining as</Label>
+                <Label htmlFor="join-agency">1. Find the agency</Label>
+                <div className="mt-1">
+                  <AgencyPicker id="join-agency" value={picked} onChange={(a) => { setPicked(a); setJoinError(null); }} />
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="join-code">2. Agency code</Label>
+                <Input
+                  id="join-code"
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase());
+                    setJoinError(null);
+                  }}
+                  placeholder="e.g. 6LFEH4BP"
+                  className="mt-1 font-mono tracking-wider"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  {picked ? `The code must be the one ${picked.name} gave you.` : 'Given to you by the agency. Finding the agency first helps you check it is the right one.'}
+                </p>
+              </div>
+              <div>
+                <Label>3. I am joining as</Label>
                 <div className="mt-1 grid grid-cols-2 gap-2">
                   {(['caregiver', 'patient'] as const).map((r) => {
                     const b = ROLE_BADGE[r];
@@ -243,6 +236,9 @@ const ChooseAgencyPage: React.FC = () => {
                   })}
                 </div>
               </div>
+              {joinError && (
+                <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{joinError}</p>
+              )}
               <Button type="submit" className="w-full" disabled={joinAgency.isPending}>
                 {joinAgency.isPending ? 'Joining...' : 'Join agency'}
               </Button>

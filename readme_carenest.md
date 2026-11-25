@@ -158,6 +158,7 @@ Run the SQL files in `supabase/migrations/` **in order** in **Supabase → SQL E
 | `008_security.sql` | Two-step verification enforced for admins, inactive caregivers lose access, "Download my data" |
 | `009_multi_agency.sql` | One login for several agencies: caregivers and patients can join more agencies with a code and switch between them |
 | `010_agency_directory.sql` | Find your agency from a searchable list at sign-up (name, branch, address, postcode; never the code), agency branch name |
+| `011_agency_code_rules.sql` | Agency code required at sign-up and to add another agency (search helps find it); agency search only for signed-in users |
 
 ### Tables
 
@@ -210,16 +211,16 @@ Caregivers can't edit the `visits` table directly. They use three database funct
 - **Carers' privacy:** patients get carers' names only, through `my_caregivers()` ("Amira K."), not their phone, email or hours.
 - **Emergency contact and GP:** the patient edits them on their profile (`update_my_contacts`), the admin in the patient form, and carers see them on the visit page.
 
-### Finding your agency at sign-up (010)
-- Caregivers and patients **pick their agency from a searchable list** instead of typing a code: type at least 2 letters of the agency name, branch, town or postcode (spaces in postcodes don't matter) and choose from up to 20 matches.
-- The list shows **name, branch, address and postcode**. It **never shows agency codes**: those stay private. "I have an agency code instead" still works.
+### Agency codes and finding agencies (010, 011)
+- **Sign-up (caregiver / patient): the agency code is required.** The agency gives it to them. There is no agency list at sign-up.
+- **Adding another agency after sign-in** (Switch or join agency → Join another agency): **search the agency** by name, branch, town or postcode (at least 2 letters; spaces in postcodes don't matter), then **enter its code**. The code must be the code of the agency picked from the list. The list shows name, branch, address and postcode, **never codes**.
+- **Switching** between agencies you already belong to: **nothing needed**, one tap.
 - Agencies can add a **Branch name** (e.g. "Camden") at sign-up or in **Settings → Agency**, so people pick the right office of a chain.
-- The same picker is used for **Switch or join agency → Join another agency**.
-- Anyone who picks an agency can join it, so the office gets a notification for every new caregiver or patient. A caregiver sees nothing until the office gives them visits; someone who joined by mistake can be set to Inactive or removed.
+- The agency search only works for signed-in users.
 
 ### One login, several agencies (009)
 - A **caregiver** can work for several agencies and a **patient** can get care from several, with the **same email and password**. A person can even be a caregiver at one agency and a patient at another (but only one role per agency).
-- **Joining:** signed in, open the menu (your initial, top right) → **Switch or join agency** → **Join another agency**, enter that agency's code and choose caregiver or patient. If the agency already added you with that email, your existing record is used. Signing up again with the same email is refused with a message explaining this.
+- **Joining:** signed in, open the menu (your initial, top right) → **Switch or join agency** → **Join another agency**, find the agency, enter the code the agency gave you and choose caregiver or patient. If the agency already added you with that email, your existing record is used. Signing up again with the same email is refused with a message explaining this.
 - **Choosing:** after signing in, someone with more than one agency sees **Choose an agency**: only *their* agencies, searchable by name or postcode, with their role and unread notifications for each. Agency codes are never listed.
 - **Switching:** the same screen, from the top-right menu or "Switch" under the page title on phones. The whole app then shows that agency.
 - **Kept separate:** visits, patients, notes, messages, notifications, invoices and "Download my data" are always for the agency in use. Agency A never sees anything from agency B.
@@ -341,7 +342,7 @@ Admins can edit their agency's details but **not the agency code directly**. It 
 | Command | What it checks |
 |---|---|
 | `npm test` | 14 unit tests of the rules the screens use: repeating visits, clash checks, overdue/part-paid invoices, check-in window and "late" rule, hours worked, UK dates and money |
-| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 46 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency search at sign-up). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
+| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 48 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency codes at sign-up and when adding an agency). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
 
 ### Manual test scenario: one month at an agency
 
@@ -461,7 +462,8 @@ Use two browsers (or one normal + one private window) so you can watch things ar
 | Messages / Notifications say `office_threads`, `messages` or `notifications` does not exist | `007_messages_notifications.sql` has not been run |
 | "Download my data" gives an error | `008_security.sql` has not been run |
 | "Switch or join agency" shows an error / `my_agencies` does not exist | `009_multi_agency.sql` has not been run |
-| "Could not search agencies" at sign-up | `010_agency_directory.sql` has not been run |
+| "Could not search agencies" when adding an agency | `010_agency_directory.sql` has not been run |
+| Adding another agency gives an error about `join_agency_by_id` | `011_agency_code_rules.sql` has not been run |
 | "Two-step verification is switched off for this project" | Supabase → Authentication → Multi-Factor → enable TOTP |
 | Admin pages show no data after turning on 2FA | Sign out and in again and enter the 6-digit code (the database only gives admins data after the second step) |
 | Notifications only appear after a refresh | Realtime isn't reaching the browser. In Supabase → **Database → Publications → supabase_realtime**, check `messages` and `notifications` are ticked (007 does this). Counts still refresh every minute |

@@ -460,31 +460,47 @@ await step('An agency adding someone who already has a login links it to them', 
   ok(list.length === 2, `stranger now has ${list.length} agencies`);
 });
 
-// ---------- 11. Find your agency at sign-up (010) ----------
-console.log('\n11. Find your agency at sign-up (needs 010)');
+// ---------- 11. Agency codes: sign-up, search, adding another agency (010 + 011) ----------
+console.log('\n11. Agency codes: sign-up, search, adding another agency (needs 010 and 011)');
 
-await step('Agency search works before sign-in by name, branch and postcode, and never shows codes', async () => {
-  must(await admin2.from('agencies').update({ branch_name: `Branch ${run}` }).eq('id', ids.agency2), 'set branch');
-  const anon = client();
-  const byName = must(await anon.rpc('search_agencies', { p_query: `Smoke Test Care ${run} B` }), 'search name');
-  ok(byName.some((a) => a.id === ids.agency2), 'not found by name');
-  ok(byName.every((a) => !('code' in a)), 'search results include agency codes');
-  const byBranch = must(await anon.rpc('search_agencies', { p_query: `branch ${run}` }), 'search branch');
-  ok(byBranch.some((a) => a.id === ids.agency2 && a.branch_name === `Branch ${run}`), 'not found by branch');
-  const byPostcode = must(await anon.rpc('search_agencies', { p_query: 'e16an' }), 'search postcode');
-  ok(byPostcode.some((a) => a.id === ids.agency2), 'not found by postcode without the space');
-  ok(must(await anon.rpc('search_agencies', { p_query: 'a' }), 'short').length === 0, 'one letter returned results');
-});
-
-await step('Caregiver signs up by picking the agency from the list (no code)', async () => {
+await step('Sign-up needs the agency code: choosing an agency without its code is refused', async () => {
+  const { error } = await client().auth.signUp({ email: email('nocode'), password: PASSWORD, options: { data: { role: 'caregiver', first_name: 'N', last_name: 'C', agency_id: ids.agency2 } } });
+  ok(error, 'signed up without an agency code');
   const picker = client();
-  must(await picker.auth.signUp({ email: email('picker'), password: PASSWORD, options: { data: { role: 'caregiver', first_name: 'Pia', last_name: 'Picker', agency_id: ids.agency2 } } }), 'signUp');
+  must(await picker.auth.signUp({ email: email('picker'), password: PASSWORD, options: { data: { role: 'caregiver', first_name: 'Pia', last_name: 'Picker', agency_code: ids.code2 } } }), 'signUp with code');
   const p = must(await picker.from('profiles').select('role, agency_id').single(), 'profile');
   ok(p.role === 'caregiver' && p.agency_id === ids.agency2, 'joined the wrong agency');
-  ok(must(await admin2.from('caregivers').select('id').eq('email', email('picker')), 'record').length === 1, 'no caregiver record');
-  const role = must(await picker.rpc('join_agency_by_id', { p_agency_id: ids.agencyId, p_role: 'patient' }), 'join by id');
+  ids.picker = picker;
+});
+
+await step('Agency search is for signed-in users: by name, branch and postcode, never showing codes', async () => {
+  must(await admin2.from('agencies').update({ branch_name: `Branch ${run}` }).eq('id', ids.agency2), 'set branch');
+  ok((await client().rpc('search_agencies', { p_query: 'smoke' })).error, 'signed-out visitors can search agencies');
+  const me = ids.picker;
+  const byName = must(await me.rpc('search_agencies', { p_query: `Smoke Test Care ${run} B` }), 'search name');
+  ok(byName.some((a) => a.id === ids.agency2), 'not found by name');
+  ok(byName.every((a) => !('code' in a)), 'search results include agency codes');
+  const byBranch = must(await me.rpc('search_agencies', { p_query: `branch ${run}` }), 'search branch');
+  ok(byBranch.some((a) => a.id === ids.agency2 && a.branch_name === `Branch ${run}`), 'not found by branch');
+  const byPostcode = must(await me.rpc('search_agencies', { p_query: 'e16an' }), 'search postcode');
+  ok(byPostcode.some((a) => a.id === ids.agency2), 'not found by postcode without the space');
+  ok(must(await me.rpc('search_agencies', { p_query: 'a' }), 'short').length === 0, 'one letter returned results');
+});
+
+await step('Joining an agency picked from the list without its code, or with the wrong code, is refused', async () => {
+  const picker = ids.picker;
+  ok((await picker.rpc('join_agency_by_id', { p_agency_id: ids.agencyId, p_code: '', p_role: 'patient' })).error, 'joined without a code');
+  ok((await picker.rpc('join_agency_by_id', { p_agency_id: ids.agencyId, p_code: ids.code2, p_role: 'patient' })).error, "joined with another agency's code");
+  ok((await picker.rpc('join_agency_core', { p_agency_id: ids.agencyId, p_role: 'patient' })).error, 'the internal join (no code check) can be called directly');
+  ok(must(await picker.rpc('my_agencies'), 'my_agencies').length === 1, 'an agency was added anyway');
+});
+
+await step("Joining with the agency's own code works; switching back needs no code", async () => {
+  const picker = ids.picker;
+  const role = must(await picker.rpc('join_agency_by_id', { p_agency_id: ids.agencyId, p_code: ids.code.toLowerCase(), p_role: 'patient' }), 'join with code');
   ok(role === 'patient', `joined as ${role}`);
   ok(must(await picker.rpc('my_agencies'), 'my_agencies').length === 2, 'second agency not added');
+  ok(must(await picker.rpc('switch_agency', { p_agency_id: ids.agency2 }), 'switch') === 'caregiver', 'switch back failed');
 });
 
 await step('Sign-up with an unknown agency is refused', async () => {
