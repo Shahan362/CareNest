@@ -6,6 +6,8 @@ import Layout from '@/components/layout/Layout';
 import MyVisitCard from '@/components/caregiver/MyVisitCard';
 import CareNotesList from '@/components/care/CareNotesList';
 import EmergencyInfo from '@/components/caregiver/EmergencyInfo';
+import MedicationChart, { MedicineList } from '@/components/medication/MedicationChart';
+import { useMedications } from '@/hooks/data/useMedication';
 import { ErrorState, LoadingState } from '@/components/admin/DataState';
 import { useCareNotes, useMyVisits } from '@/hooks/data/useCaregiverData';
 import { ageFromDob, capitalize, formatDate, fullName } from '@/lib/format';
@@ -20,6 +22,7 @@ const CaregiverPatientDetails: React.FC = () => {
   }, []);
   const { data: visits, patients, isLoading, error, refetch } = useMyVisits(range.from, range.to);
   const notes = useCareNotes({ patientId }, 100);
+  const meds = useMedications(patientId);
 
   const back = (
     <Link to="/caregiver/patients" className="inline-flex items-center text-sm text-primary font-medium mb-4 hover:underline">
@@ -97,6 +100,17 @@ const CaregiverPatientDetails: React.FC = () => {
                 {upcoming.map((v) => <MyVisitCard key={v.row.id} visit={v} showDate={format(v.start, 'EEEE d MMMM')} />)}
               </div>
             )}
+          </section>
+
+          <section className="bg-white rounded-lg border p-4">
+            <h3 className="font-semibold mb-1">Medication</h3>
+            <p className="text-xs text-muted-foreground mb-2">The office keeps this list. Sign doses from the visit page while you are checked in.</p>
+            {meds.isLoading ? <LoadingState /> : meds.error ? <ErrorState error={meds.error} onRetry={meds.refetch} /> : (
+              <MedicineList meds={meds.data ?? []} />
+            )}
+            <div className="mt-4">
+              <MedicationChart patientId={patient.id} />
+            </div>
           </section>
 
           <section className="bg-white rounded-lg border p-4">

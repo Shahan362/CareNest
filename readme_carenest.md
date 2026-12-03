@@ -160,6 +160,7 @@ Run the SQL files in `supabase/migrations/` **in order** in **Supabase → SQL E
 | `010_agency_directory.sql` | Find your agency from a searchable list at sign-up (name, branch, address, postcode; never the code), agency branch name |
 | `011_agency_code_rules.sql` | Agency code required at sign-up and to add another agency (search helps find it); agency search only for signed-in users |
 | `012_events.sql` | `events`, `event_invites`, `event_responses`: the office invites caregivers / patients to events; they answer Going or Can't go |
+| `013_medication.sql` | `medications`, `medication_records`: the medication chart (MAR); caregivers sign doses while checked in |
 
 ### Tables
 
@@ -175,6 +176,7 @@ agencies ─┬─< profiles      (one login account per user: role + agency)
           ├─< notifications    (user_id, type, title, body, link, group_count, read_at)
           └─< events ─┬─< event_invites    (chosen caregiver_id / patient_id)
                       └─< event_responses  (caregiver_id / patient_id, going / not_going)
+patients ─< medications ─< medication_records (dose_date, dose_time, given / refused / not_given, who, when)
 ```
 
 | Table | Key columns |
@@ -191,6 +193,8 @@ agencies ─┬─< profiles      (one login account per user: role + agency)
 | `notifications` | user_id, type, title, body, link, group_count, read_at |
 | `events` | title, description, location, starts_at, ends_at, audience (everyone / caregivers / patients / chosen), capacity (empty = no limit), status (scheduled / cancelled), cancel_reason |
 | `event_invites` | event_id, caregiver_id **or** patient_id (only for audience "chosen") |
+| `medications` | patient_id, name, dose, instructions, times[] (UK time), as_needed, start_date, end_date, status (active / stopped) |
+| `medication_records` | medication_id, patient_id, visit_id, caregiver_id, medication_name + dose (as signed), dose_date, dose_time (empty = when needed), outcome (given / refused / not_given), reason, recorded_at, recorded_by_name |
 | `event_responses` | event_id, caregiver_id **or** patient_id, response (going / not_going), responded_at |
 
 ### Caregiver visit rules (005)
@@ -224,6 +228,14 @@ Caregivers can't edit the `visits` table directly. They use three database funct
 - **Privacy:** caregivers and patients only see the head count (`my_events()`), never who else is going. The office sees every answer and who hasn't answered.
 - **Notifications:** new invitees get "You're invited"; a new time or place reaches everyone still coming; a cancellation (with optional reason) reaches everyone who hadn't said Can't go; the office gets one grouped alert as answers come in.
 - **Rules:** events must start in the future; past and cancelled events can't be edited; removing someone from a "chosen" event removes their answer. All changes go through `save_event`, `cancel_event` and `respond_to_event`; nobody writes to the tables directly.
+
+### Medication chart (013)
+- **The office keeps the medicine list** (Admin → Patients → patient details → **Medication list and chart**), copied from the GP or pharmacy: name, dose, instructions, times each day, or **when needed** (PRN) with no fixed times; start and end dates. Caregivers and patients can see it but not change it.
+- **Caregivers sign each dose only while checked in** to a visit with that patient (`sign_medication`): **Given**, **Refused** or **Not given**. Refused / Not given need a reason. "When needed" doses can only be Given and need a reason (e.g. "pain in left knee"). The time and the carer's name are saved by the database and can't be faked.
+- A dose can be signed from **1 hour before** its time and any time later that day. Each dose can be signed **once**; the same carer can correct their answer during the same visit, otherwise it's final ("already signed by Amira Khan at 08:12").
+- **The office is notified** of every Refused / Not given dose.
+- **Records are never edited or deleted.** A medicine that has been signed for can't be deleted, only **stopped** (its past records stay on the chart). The record keeps the name and dose as they were when signed.
+- **Who sees the chart:** the office, the patient's caregivers (visit page and patient page) and the patient / family (**Medication** page). The chart shows a week at a time: ✓ given, R refused, ✗ not given, – not signed.
 
 ### Agency codes and finding agencies (010, 011)
 - **Sign-up (caregiver / patient): the agency code is required.** The agency gives it to them. There is no agency list at sign-up.
@@ -346,6 +358,7 @@ Admins can edit their agency's details but **not the agency code directly**. It 
 - [x] **Go-live fixes:** inactive caregivers lose access; two-step verification (enforced for admins); privacy policy and terms pages; "Download my data"; each page loads only when opened (first download 1.5 MB → 0.7 MB); friendly error screen; unused files removed; lint errors fixed
 - [x] **Tests:** 14 unit tests for the business rules (`npm test`) and an end-to-end smoke test against the real Supabase project (`npm run test:smoke`)
 
+- [x] **Medication chart (all roles):** office medicine list (add, edit, stop, delete if unused); caregiver signs Given / Refused / Not given on the visit page while checked in; weekly chart for office, caregivers and patients; patient Medication page; office alerted to refused / missed doses
 - [x] **Events (all roles):** Admin → Events (upcoming / past, create, edit, cancel with reason, Going / Can't go / not answered lists, places taken); caregiver and patient Events pages with Going / Can't go; home-page notice for invitations to answer; notifications both ways
 
 **All planned stages are complete.** See section 11 for what a real agency would still add before going live.
@@ -357,8 +370,8 @@ Admins can edit their agency's details but **not the agency code directly**. It 
 ### Automatic tests
 | Command | What it checks |
 |---|---|
-| `npm test` | 17 unit tests of the rules the screens use: repeating visits, clash checks, overdue/part-paid invoices, check-in window and "late" rule, hours worked, UK dates and money, who is invited to an event and places left |
-| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 54 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency codes at sign-up and when adding an agency, events: invitations, answers, full events, chosen people, changes and cancellations). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
+| `npm test` | 21 unit tests of the rules the screens use: repeating visits, clash checks, overdue/part-paid invoices, check-in window and "late" rule, hours worked, UK dates and money, who is invited to an event and places left, which doses are due / signable on the medication chart |
+| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 61 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency codes at sign-up and when adding an agency, events: invitations, answers, full events, chosen people, changes and cancellations; medication: who can see and change medicines, signing only while checked in, reasons, corrections, "when needed" doses, stopped medicines). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
 
 ### Manual test scenario: one month at an agency
 
@@ -432,6 +445,14 @@ Use two browsers (or one normal + one private window) so you can watch things ar
 42. **Change answer.** Amira switches to **Can't go**: the place frees up and Tom can now say Going.
 43. **Chosen people.** Create "Coffee morning" for **Chosen people** and tick only Margaret. Only she is invited. Edit it and swap her for Amira: Margaret no longer sees it and her answer is removed.
 44. **Move and cancel.** Edit the training's place to "Community hall": everyone still coming gets "Event changed". **Cancel event** with a reason: they get "Event cancelled: ... Trainer is ill." The event moves to **Past and cancelled** and can't be answered or edited.
+
+### Medication chart (needs 013)
+45. **Medicine list.** As admin, **Patients → Margaret → Medication list and chart → Add medicine**: Metformin, 500 mg 1 tablet, times "08:00, 18:00", "With food". Add Paracetamol 500 mg 2 tablets, **When needed**, "Max 4 doses in 24 hours".
+46. **Before check-in.** As Amira, open today's visit with Margaret: **Medication today** lists the doses but says "Check in to sign medication".
+47. **Sign.** Check in. Tap **Given** on the 08:00 Metformin: it shows "Given 08:05". Tap **Refused**, type "Said she felt sick", **Save**: the admin gets "Medication not given: Margaret Ellis". Record a Paracetamol dose with "Pain in left knee".
+48. **Final once signed.** Check out. Another carer at a later visit sees the 08:00 dose as already signed and can't change it.
+49. **Everyone sees it.** Margaret's daughter opens **Medication**: the week chart shows R for 08:00 and 1× for paracetamol; tapping the day shows the times, Amira's name and the reasons. The admin and Amira see the same chart.
+50. **Stop.** As admin, stop Paracetamol: it moves to "Stopped and finished"; past doses stay on the chart. Deleting it is refused because doses were signed.
 
 ---
 

@@ -4,6 +4,8 @@ import { displayStatus, roundMoney, visitHours } from './billing';
 import { checkInState, isLate, workedMinutes, hoursLabel, mapsUrl } from './caregiver';
 import { carerName } from './requests';
 import { canSayGoing, invitedPeople, placesLabel } from './events';
+import { canSignAt, doseState, dosesForDay, isOnChart, parseTimes } from './medication';
+import type { MedicationRow } from './database.types';
 import { formatGBP, formatDate, ageFromDob } from './format';
 import type { VisitRow } from './database.types';
 
@@ -158,5 +160,45 @@ describe('events: who is invited and places (same as the database)', () => {
     expect(canSayGoing(12, 12, null)).toBe(false);
     expect(canSayGoing(12, 12, 'going')).toBe(true);
     expect(canSayGoing(99, null, null)).toBe(true);
+  });
+});
+
+describe('medication chart (same rules as the database)', () => {
+  const med = (over: Partial<MedicationRow>): MedicationRow => ({
+    id: 'm1', agency_id: 'a', patient_id: 'p', name: 'Metformin', dose: '500 mg', instructions: null,
+    times: ['08:00:00', '18:00:00'], as_needed: false, start_date: '2026-11-01', end_date: null, status: 'active',
+    created_at: '', updated_at: '', ...over,
+  });
+
+  it('lists fixed doses for the day in time order, leaving out "when needed" and stopped medicines', () => {
+    const doses = dosesForDay([
+      med({}),
+      med({ id: 'm2', name: 'Amlodipine', times: ['08:00:00'] }),
+      med({ id: 'm3', name: 'Paracetamol', times: [], as_needed: true }),
+      med({ id: 'm4', name: 'Old', status: 'stopped', end_date: '2026-11-10' }),
+    ], '2026-11-20');
+    expect(doses.map((d) => `${d.time} ${d.med.name}`)).toEqual(['08:00 Amlodipine', '08:00 Metformin', '18:00 Metformin']);
+  });
+
+  it('a stopped medicine stays on the chart for the days before it stopped', () => {
+    const stopped = med({ status: 'stopped', end_date: '2026-11-10' });
+    expect(isOnChart(stopped, '2026-11-09')).toBe(true);
+    expect(isOnChart(stopped, '2026-11-11')).toBe(false);
+    expect(isOnChart(med({ start_date: '2026-12-01' }), '2026-11-30')).toBe(false);
+  });
+
+  it('doses can be signed from an hour before; unsigned past doses show as not signed', () => {
+    const now = new Date('2026-11-20T07:30:00');
+    expect(canSignAt('08:00', now)).toBe(true);
+    expect(canSignAt('18:00', now)).toBe(false);
+    expect(doseState(undefined, '2026-11-20', '08:00', now)).toBe('due');
+    expect(doseState(undefined, '2026-11-20', '18:00', now)).toBe('later');
+    expect(doseState(undefined, '2026-11-19', '18:00', now)).toBe('missed');
+  });
+
+  it('reads dose times typed by the office', () => {
+    expect(parseTimes('8:00, 13.00 18:00, 08:00')).toEqual(['08:00', '13:00', '18:00']);
+    expect(parseTimes('breakfast')).toBeNull();
+    expect(parseTimes('25:00')).toBeNull();
   });
 });

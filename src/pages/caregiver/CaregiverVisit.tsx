@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dialog';
 import CareNotesList from '@/components/care/CareNotesList';
 import EmergencyInfo from '@/components/caregiver/EmergencyInfo';
+import DoseSigning from '@/components/medication/DoseSigning';
 import { ErrorState, LoadingState } from '@/components/admin/DataState';
 import {
   useAddCareNote,
@@ -529,6 +530,19 @@ const CaregiverVisit: React.FC = () => {
             </div>
           )}
         </section>
+
+        {/* Medication (MAR) */}
+        {visit.status !== 'cancelled' && (
+          <section className="bg-white rounded-lg border p-4">
+            <h3 className="font-semibold mb-1">Medication today</h3>
+            <DoseSigning visit={visit} />
+            {patient && (
+              <Link to={`/caregiver/patients/${patient.id}`} className="inline-block mt-3 text-sm text-primary font-medium hover:underline">
+                See the medication chart
+              </Link>
+            )}
+          </section>
+        )}
 
         {/* Care record */}
         <section className="bg-white rounded-lg border p-4">

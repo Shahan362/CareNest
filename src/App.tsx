@@ -47,6 +47,7 @@ const CaregiverProfile = lazy(() => import("./pages/caregiver/CaregiverProfile")
 const PatientDashboard = lazy(() => import("./pages/patient/PatientDashboard"));
 const PatientVisits = lazy(() => import("./pages/patient/PatientVisits"));
 const PatientCarePlan = lazy(() => import("./pages/patient/PatientCarePlan"));
+const PatientMedication = lazy(() => import("./pages/patient/PatientMedication"));
 const PatientRequests = lazy(() => import("./pages/patient/PatientRequests"));
 const PatientFeedback = lazy(() => import("./pages/patient/PatientFeedback"));
 const PatientEvents = lazy(() => import("./pages/patient/PatientEvents"));
@@ -116,6 +117,7 @@ const App = () => {
             <Route path="/patient" element={<PatientDashboard />} />
             <Route path="/patient/visits" element={<PatientVisits />} />
             <Route path="/patient/care-plan" element={<PatientCarePlan />} />
+            <Route path="/patient/medication" element={<PatientMedication />} />
             <Route path="/patient/requests" element={<PatientRequests />} />
             <Route path="/patient/feedback" element={<PatientFeedback />} />
             <Route path="/patient/events" element={<PatientEvents />} />

@@ -315,3 +315,43 @@ export interface MyEventRow {
   going_count: number;
   my_response: EventAnswer | null;
 }
+
+// ---------- Medication chart (013_medication.sql) ----------
+
+export type DoseOutcome = 'given' | 'refused' | 'not_given';
+
+export interface MedicationRow {
+  id: string;
+  agency_id: string;
+  patient_id: string;
+  name: string;
+  dose: string;
+  instructions: string | null;
+  /** Dose times each day, "08:00:00" (UK time). Empty for "when needed" medicines. */
+  times: string[];
+  as_needed: boolean;
+  start_date: string;
+  end_date: string | null;
+  status: 'active' | 'stopped';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MedicationRecordRow {
+  id: string;
+  agency_id: string;
+  patient_id: string;
+  medication_id: string;
+  visit_id: string | null;
+  caregiver_id: string | null;
+  medication_name: string;
+  dose: string;
+  dose_date: string;
+  /** "08:00:00"; null for a "when needed" dose. */
+  dose_time: string | null;
+  outcome: DoseOutcome;
+  reason: string | null;
+  recorded_at: string;
+  recorded_by: string | null;
+  recorded_by_name: string;
+}

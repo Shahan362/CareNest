@@ -576,6 +576,73 @@ await step('Moving or cancelling an event tells people coming; answering a cance
   ok((await admin2.rpc('cancel_event', { p_event_id: ids.coffee, p_reason: '' })).error, 'another agency cancelled the event');
 });
 
+// ---------- 13. Medication chart (013) ----------
+console.log('\n13. Medication chart (needs 013)');
+
+const ukNow = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+const ukToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+
+await step('Office adds medicines; carer and family can see them but not change them', async () => {
+  ids.doseTime = ukNow();
+  const [daily, prn] = must(await admin.from('medications').insert([
+    { agency_id: ids.agencyId, patient_id: ids.patientId, name: 'Metformin', dose: '500 mg, 1 tablet', instructions: 'With food', times: [ids.doseTime], as_needed: false, start_date: ukToday() },
+    { agency_id: ids.agencyId, patient_id: ids.patientId, name: 'Paracetamol', dose: '500 mg, 2 tablets', instructions: null, times: [], as_needed: true, start_date: ukToday() },
+  ]).select().order('as_needed'), 'insert medications');
+  ids.medDaily = daily.id;
+  ids.medPrn = prn.id;
+  ok(must(await carer.from('medications').select('id'), 'carer read').length === 2, 'carer cannot see the medicines');
+  ok(must(await family.from('medications').select('id'), 'family read').length === 2, 'family cannot see the medicines');
+  ok((await family.from('medications').insert({ agency_id: ids.agencyId, patient_id: ids.patientId, name: 'X', dose: '1', times: ['09:00'] })).error, 'family added a medicine');
+  ok(must(await carer.from('medications').update({ dose: '1000 mg' }).eq('id', ids.medDaily).select(), 'carer update').length === 0, 'carer changed a dose');
+});
+
+await step('A dose cannot be signed without checking in', async () => {
+  const start = new Date(Date.now() - 10 * 60_000);
+  const v = must(await admin.from('visits').insert({ agency_id: ids.agencyId, patient_id: ids.patientId, caregiver_id: ids.caregiverId, start_time: start.toISOString(), end_time: new Date(start.getTime() + 3_600_000).toISOString(), tasks: ['Medication'] }).select().single(), 'visit');
+  ids.medVisit = v.id;
+  ok((await carer.rpc('sign_medication', { p_visit_id: v.id, p_medication_id: ids.medDaily, p_dose_time: ids.doseTime, p_outcome: 'given' })).error, 'signed before checking in');
+});
+
+await step('Checked in: carer signs Given; time and name are recorded; family sees it', async () => {
+  must(await carer.rpc('check_in_visit', { p_visit_id: ids.medVisit }), 'check in');
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medDaily, p_dose_time: '03:17', p_outcome: 'given' })).error, 'signed a time that is not on the chart');
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medDaily, p_dose_time: ids.doseTime, p_outcome: 'not_given' })).error, 'not given without a reason');
+  const r = must(await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medDaily, p_dose_time: ids.doseTime, p_outcome: 'given' }), 'sign');
+  ok(r.outcome === 'given' && r.recorded_by_name === 'Amira Khan' && r.medication_name === 'Metformin', 'record is wrong');
+  const fam = must(await family.from('medication_records').select('outcome, recorded_by_name'), 'family read');
+  ok(fam.length === 1 && fam[0].outcome === 'given', 'family cannot see the signed dose');
+});
+
+await step('Carer can correct it during the same visit; a refusal reaches the office', async () => {
+  must(await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medDaily, p_dose_time: ids.doseTime, p_outcome: 'refused', p_reason: 'Said she felt sick' }), 'correct');
+  const recs = must(await admin.from('medication_records').select('outcome, reason').eq('medication_id', ids.medDaily), 'office read');
+  ok(recs.length === 1 && recs[0].outcome === 'refused', 'correction made a second record');
+  ok((await notificationsOf(admin)).some((n) => n.type === 'medication' && n.body.includes('Said she felt sick')), 'office not told about the refusal');
+});
+
+await step('Records cannot be written or changed directly', async () => {
+  const fake = { agency_id: ids.agencyId, patient_id: ids.patientId, medication_id: ids.medDaily, medication_name: 'Metformin', dose: '500 mg', dose_date: ukToday(), dose_time: '01:00', outcome: 'given', recorded_by_name: 'Nurse' };
+  ok((await carer.from('medication_records').insert(fake)).error, 'carer inserted a record directly');
+  ok((await family.from('medication_records').insert(fake)).error, 'family inserted a record');
+  ok(must(await admin.from('medication_records').update({ outcome: 'given' }).eq('medication_id', ids.medDaily).select(), 'office update').length === 0, 'records can be edited');
+});
+
+await step('"When needed" doses need a reason and can only be Given', async () => {
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medPrn, p_dose_time: null, p_outcome: 'given' })).error, 'PRN without a reason');
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medPrn, p_dose_time: null, p_outcome: 'refused', p_reason: 'no' })).error, 'PRN refused');
+  const r = must(await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medPrn, p_dose_time: null, p_outcome: 'given', p_reason: 'Pain in left knee' }), 'PRN');
+  ok(r.dose_time === null && r.outcome === 'given', 'PRN record wrong');
+});
+
+await step('A signed medicine cannot be deleted, only stopped; stopped medicines cannot be signed', async () => {
+  ok(must(await admin.from('medications').delete().eq('id', ids.medPrn).select(), 'delete').length === 0, 'deleted a medicine with signed doses');
+  // A medicine stopped in the past is no longer on today's chart.
+  must(await admin.from('medications').update({ status: 'stopped', start_date: '2026-01-01', end_date: '2026-01-02' }).eq('id', ids.medPrn), 'stop');
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medPrn, p_dose_time: null, p_outcome: 'given', p_reason: 'Pain again' })).error, 'signed a stopped medicine');
+  must(await carer.rpc('check_out_visit', { p_visit_id: ids.medVisit, p_tasks_done: ['Medication'], p_note: 'Metformin refused, paracetamol given for knee pain.', p_concern: false }), 'check out');
+  ok((await carer.rpc('sign_medication', { p_visit_id: ids.medVisit, p_medication_id: ids.medDaily, p_dose_time: ids.doseTime, p_outcome: 'given' })).error, 'signed after checking out');
+});
+
 // ---------- Summary ----------
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) console.log('\nFailures:\n - ' + failures.join('\n - '));

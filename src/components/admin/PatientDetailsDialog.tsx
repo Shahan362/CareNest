@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { User, Heart, UserCheck, Clock, Phone, Mail, MapPin, PoundSterling, KeyRound, HeartPulse, Stethoscope } from 'lucide-react';
+import { Pill, User, Heart, UserCheck, Clock, Phone, Mail, MapPin, PoundSterling, KeyRound, HeartPulse, Stethoscope } from 'lucide-react';
 import type { PatientForDialog } from '@/types/admin';
 import CareNotesList from '@/components/care/CareNotesList';
 import { useCareNotes } from '@/hooks/data/useCaregiverData';
+import { Button } from '@/components/ui/button';
+import MedicationDialog from '@/components/admin/MedicationDialog';
 
 interface PatientDetailsDialogProps {
   open: boolean;
@@ -24,6 +26,7 @@ const Row: React.FC<{ icon: React.ReactNode; label: string; value?: React.ReactN
 
 const PatientDetailsDialog: React.FC<PatientDetailsDialogProps> = ({ open, onOpenChange, patient }) => {
   const notes = useCareNotes({ patientId: open ? patient?.id : undefined }, 20);
+  const [medsOpen, setMedsOpen] = useState(false);
   if (!patient) return null;
   const icon = 'h-5 w-5 text-primary';
 
@@ -78,6 +81,10 @@ const PatientDetailsDialog: React.FC<PatientDetailsDialogProps> = ({ open, onOpe
             )}
           </div>
 
+          <Button variant="outline" className="w-full" onClick={() => setMedsOpen(true)}>
+            <Pill className="h-4 w-4 mr-2" />Medication list and chart
+          </Button>
+
           <div>
             <p className="text-sm font-medium text-gray-700 mb-2">Care record (latest 20 notes)</p>
             {notes.isLoading ? (
@@ -90,6 +97,7 @@ const PatientDetailsDialog: React.FC<PatientDetailsDialogProps> = ({ open, onOpe
           </div>
         </div>
       </DialogContent>
+      <MedicationDialog open={medsOpen} onOpenChange={setMedsOpen} patient={{ id: patient.id, name: patient.name }} />
     </Dialog>
   );
 };

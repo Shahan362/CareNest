@@ -106,7 +106,7 @@ li { margin: 4px 0; }
 <main>
   <header>
     <h1>CareNest: UML Class Diagram</h1>
-    <p class="lead">Built from the project's database scripts (<code>supabase/migrations/001-012</code>) and source code (<code>src/</code>). Hover over a class to highlight its relationships.</p>
+    <p class="lead">Built from the project's database scripts (<code>supabase/migrations/001-013</code>) and source code (<code>src/</code>). Hover over a class to highlight its relationships.</p>
   </header>
 
   <section>
@@ -272,6 +272,7 @@ const domainClasses = [
     ['RequestStatus', ['pending', 'approved', 'declined', 'withdrawn']],
     ['FeedbackKind', ['compliment', 'suggestion', 'complaint']],
     ['EventAudience', ['everyone', 'caregivers', 'patients', 'chosen']],
+    ['DoseOutcome', ['given', 'refused', 'not_given']],
   ].map(([id, values], i) => ({ id, stereo: '«enumeration»', group: 'enum', x: 40 + i * 216, y: 1910, w: 200, attrs: values, ops: null })),
 
   // Planned features (stage 7)
@@ -307,6 +308,17 @@ const domainClasses = [
     attrs: ['id: UUID {PK}', 'eventId: UUID {FK}', 'caregiverId: UUID [0..1] {FK}', 'patientId: UUID [0..1] {FK}',
       'response: going | not_going', 'respondedAt: DateTime'],
     ops: ['respond(answer)  // invitee, until it starts; refused when full'] },
+
+  // Medication chart (013)
+  { id: 'Medication', stereo: '«entity»', group: 'patient', x: 1330, y: 2110, w: 330,
+    attrs: ['id: UUID {PK}', 'agencyId: UUID {FK}', 'patientId: UUID {FK}', 'name: String', 'dose: String', 'instructions: String [0..1]',
+      'times: Time [0..*]  // UK time', 'asNeeded: Boolean', 'startDate: Date', 'endDate: Date [0..1]', 'status: active | stopped'],
+    ops: ['stop()  // office; delete only if never signed'] },
+  { id: 'MedicationRecord', stereo: '«entity»', group: 'patient', x: 1330, y: 2470, w: 330,
+    attrs: ['id: UUID {PK}', 'medicationId: UUID {FK}', 'patientId: UUID {FK}', 'visitId: UUID [0..1] {FK}', 'caregiverId: UUID [0..1] {FK}',
+      'medicationName, dose: String  // as signed', 'doseDate: Date', 'doseTime: Time [0..1]', 'outcome: DoseOutcome', 'reason: String [0..1]',
+      'recordedAt: DateTime', 'recordedByName: String'],
+    ops: ['sign(visit, dose, outcome, reason)  // caregiver, checked in'] },
 ];
 
 // kind: 'comp' (diamond at "from"), 'assoc', 'dep' (arrow at "to").
@@ -337,6 +349,7 @@ const domainEdges = [
   { from: ['UserAccount', 'left', 0.7], to: ['Notification', 'left', 0.2], kind: 'comp', m: ['1', '0..*'], role: '', mid: 26 },
   { from: ['Event', 'right', 0.3], to: ['EventResponse', 'left', 0.3], kind: 'comp', m: ['1', '0..*'], role: 'answers' },
   { from: ['Event', 'bottom', 0.7], to: ['EventInvite', 'left', 0.3], kind: 'comp', m: ['1', '0..*'], role: 'chosen people' },
+  { from: ['Medication', 'bottom', 0.5], to: ['MedicationRecord', 'top', 0.5], kind: 'comp', m: ['1', '0..*'], role: 'signed doses' },
 ];
 
 const relMeaning = {
@@ -364,6 +377,7 @@ const relMeaning = {
   'UserAccount-Notification': 'Notifications belong to one user and are created by database triggers when visits, requests, feedback, concerns, invoices or messages change.',
   'Event-EventResponse': 'One Going / Can't go answer per invited caregiver or patient. Answers from people who are no longer invited are removed.',
   'Event-EventInvite': 'Only used when the audience is "chosen": the caregivers and patients invited.',
+  'Medication-MedicationRecord': 'Each scheduled dose is signed once (Given / Refused / Not given with a reason) by a caregiver checked in to a visit. Records are never edited or deleted.',
   'Visit-CareNote': 'The check-out note (and any later notes) belong to the visit; a note stays if the visit is deleted.',
 };
 
