@@ -23,6 +23,7 @@ const AdminCalendar = lazy(() => import("./pages/admin/AdminCalendar"));
 const AdminScheduler = lazy(() => import("./pages/admin/AdminScheduler"));
 const AdminCaregivers = lazy(() => import("./pages/admin/AdminCaregivers"));
 const AdminRequests = lazy(() => import("./pages/admin/AdminRequests"));
+const AdminEvents = lazy(() => import("./pages/admin/AdminEvents"));
 const AdminPatients = lazy(() => import("./pages/admin/AdminPatients"));
 const AdminBilling = lazy(() => import("./pages/admin/AdminBilling"));
 const AdminInvoiceDetails = lazy(() => import("./pages/admin/AdminInvoiceDetails"));
@@ -37,6 +38,7 @@ const CaregiverSchedule = lazy(() => import("./pages/caregiver/CaregiverSchedule
 const CaregiverVisit = lazy(() => import("./pages/caregiver/CaregiverVisit"));
 const CaregiverPatients = lazy(() => import("./pages/caregiver/CaregiverPatients"));
 const CaregiverPatientDetails = lazy(() => import("./pages/caregiver/CaregiverPatientDetails"));
+const CaregiverEvents = lazy(() => import("./pages/caregiver/CaregiverEvents"));
 const CaregiverMessages = lazy(() => import("./pages/caregiver/CaregiverMessages"));
 const CaregiverNotifications = lazy(() => import("./pages/caregiver/CaregiverNotifications"));
 const CaregiverProfile = lazy(() => import("./pages/caregiver/CaregiverProfile"));
@@ -47,6 +49,7 @@ const PatientVisits = lazy(() => import("./pages/patient/PatientVisits"));
 const PatientCarePlan = lazy(() => import("./pages/patient/PatientCarePlan"));
 const PatientRequests = lazy(() => import("./pages/patient/PatientRequests"));
 const PatientFeedback = lazy(() => import("./pages/patient/PatientFeedback"));
+const PatientEvents = lazy(() => import("./pages/patient/PatientEvents"));
 const PatientMessages = lazy(() => import("./pages/patient/PatientMessages"));
 const PatientNotifications = lazy(() => import("./pages/patient/PatientNotifications"));
 const PatientInvoices = lazy(() => import("./pages/patient/PatientInvoices"));
@@ -85,6 +88,7 @@ const App = () => {
             <Route path="/admin/scheduler" element={<AdminScheduler />} />
             <Route path="/admin/caregivers" element={<AdminCaregivers />} />
             <Route path="/admin/requests" element={<AdminRequests />} />
+            <Route path="/admin/events" element={<AdminEvents />} />
             <Route path="/admin/patients" element={<AdminPatients />} />
             <Route path="/admin/billing" element={<AdminBilling />} />
             <Route path="/admin/billing/:invoiceId" element={<AdminInvoiceDetails />} />
@@ -101,6 +105,7 @@ const App = () => {
             <Route path="/caregiver/visits/:visitId" element={<CaregiverVisit />} />
             <Route path="/caregiver/patients" element={<CaregiverPatients />} />
             <Route path="/caregiver/patients/:patientId" element={<CaregiverPatientDetails />} />
+            <Route path="/caregiver/events" element={<CaregiverEvents />} />
             <Route path="/caregiver/messages" element={<CaregiverMessages />} />
             <Route path="/caregiver/notifications" element={<CaregiverNotifications />} />
             <Route path="/caregiver/profile" element={<CaregiverProfile />} />
@@ -113,6 +118,7 @@ const App = () => {
             <Route path="/patient/care-plan" element={<PatientCarePlan />} />
             <Route path="/patient/requests" element={<PatientRequests />} />
             <Route path="/patient/feedback" element={<PatientFeedback />} />
+            <Route path="/patient/events" element={<PatientEvents />} />
             <Route path="/patient/messages" element={<PatientMessages />} />
             <Route path="/patient/notifications" element={<PatientNotifications />} />
             <Route path="/patient/invoices" element={<PatientInvoices />} />

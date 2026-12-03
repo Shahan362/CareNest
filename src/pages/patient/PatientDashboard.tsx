@@ -6,6 +6,7 @@ import Layout from '@/components/layout/Layout';
 import CardStat from '@/components/ui/card-stat';
 import { Button } from '@/components/ui/button';
 import NotLinkedNotice from '@/components/caregiver/NotLinkedNotice';
+import { EventInvitesNotice } from '@/components/events/MyEventsView';
 import RequestFormDialog from '@/components/patient/RequestFormDialog';
 import PatientVisitDialog from '@/components/patient/PatientVisitDialog';
 import { EmptyState, ErrorState, LoadingState } from '@/components/admin/DataState';
@@ -181,6 +182,7 @@ const PatientDashboard: React.FC = () => {
   return (
     <Layout title="Home" role="patient">
       <h2 className="text-xl font-bold mb-4">Hello, {profile?.first_name || 'there'}</h2>
+      <EventInvitesNotice href="/patient/events" />
       {body()}
       <PatientVisitDialog visit={details} onOpenChange={(o) => !o && setDetails(null)} onRequestChange={(v) => openRequest(v.row.id)} />
     </Layout>

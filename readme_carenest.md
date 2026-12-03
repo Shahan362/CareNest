@@ -159,6 +159,7 @@ Run the SQL files in `supabase/migrations/` **in order** in **Supabase → SQL E
 | `009_multi_agency.sql` | One login for several agencies: caregivers and patients can join more agencies with a code and switch between them |
 | `010_agency_directory.sql` | Find your agency from a searchable list at sign-up (name, branch, address, postcode; never the code), agency branch name |
 | `011_agency_code_rules.sql` | Agency code required at sign-up and to add another agency (search helps find it); agency search only for signed-in users |
+| `012_events.sql` | `events`, `event_invites`, `event_responses`: the office invites caregivers / patients to events; they answer Going or Can't go |
 
 ### Tables
 
@@ -171,7 +172,9 @@ agencies ─┬─< profiles      (one login account per user: role + agency)
           ├─< care_requests    (patient_id, visit_id, type, details, status, office reply)
           ├─< feedback         (patient_id, caregiver_id, kind, message, office reply)
           ├─< messages         (thread_user_id = caregiver/patient, from_office, body, read_at)
-          └─< notifications    (user_id, type, title, body, link, group_count, read_at)
+          ├─< notifications    (user_id, type, title, body, link, group_count, read_at)
+          └─< events ─┬─< event_invites    (chosen caregiver_id / patient_id)
+                      └─< event_responses  (caregiver_id / patient_id, going / not_going)
 ```
 
 | Table | Key columns |
@@ -186,6 +189,9 @@ agencies ─┬─< profiles      (one login account per user: role + agency)
 | `feedback` | patient_id, caregiver_id, kind (compliment / suggestion / complaint), message, status (open / resolved), admin_response |
 | `messages` | thread_user_id (whose conversation with the office), sender_id, sender_name, from_office, body, read_at |
 | `notifications` | user_id, type, title, body, link, group_count, read_at |
+| `events` | title, description, location, starts_at, ends_at, audience (everyone / caregivers / patients / chosen), capacity (empty = no limit), status (scheduled / cancelled), cancel_reason |
+| `event_invites` | event_id, caregiver_id **or** patient_id (only for audience "chosen") |
+| `event_responses` | event_id, caregiver_id **or** patient_id, response (going / not_going), responded_at |
 
 ### Caregiver visit rules (005)
 Caregivers can't edit the `visits` table directly. They use three database functions that only allow the real steps of a visit:
@@ -210,6 +216,14 @@ Caregivers can't edit the `visits` table directly. They use three database funct
 - **Concern notes are hidden from patients**, because they can be safeguarding matters.
 - **Carers' privacy:** patients get carers' names only, through `my_caregivers()` ("Amira K."), not their phone, email or hours.
 - **Emergency contact and GP:** the patient edits them on their profile (`update_my_contacts`), the admin in the patient form, and carers see them on the visit page.
+
+### Events (012)
+- **The office creates events** on **Admin → Events**: training, team meetings, coffee mornings and so on. It invites **everyone**, **all caregivers**, **all patients** or **chosen people** (searchable list). Only active caregivers and patients are invited. People without an app login can be invited but can't see or answer it.
+- **Invitees answer Going or Can't go** on their **Events** page (and see a notice on their home page). They can change their answer until the event starts.
+- **Places:** optional. When it's full, "Going" is refused (`respond_to_event` locks the event, so two people can't take the last place at once). There is no waitlist; a place frees up when someone changes to Can't go. The office can't set fewer places than people already going.
+- **Privacy:** caregivers and patients only see the head count (`my_events()`), never who else is going. The office sees every answer and who hasn't answered.
+- **Notifications:** new invitees get "You're invited"; a new time or place reaches everyone still coming; a cancellation (with optional reason) reaches everyone who hadn't said Can't go; the office gets one grouped alert as answers come in.
+- **Rules:** events must start in the future; past and cancelled events can't be edited; removing someone from a "chosen" event removes their answer. All changes go through `save_event`, `cancel_event` and `respond_to_event`; nobody writes to the tables directly.
 
 ### Agency codes and finding agencies (010, 011)
 - **Sign-up (caregiver / patient): the agency code is required.** The agency gives it to them. There is no agency list at sign-up.
@@ -332,6 +346,8 @@ Admins can edit their agency's details but **not the agency code directly**. It 
 - [x] **Go-live fixes:** inactive caregivers lose access; two-step verification (enforced for admins); privacy policy and terms pages; "Download my data"; each page loads only when opened (first download 1.5 MB → 0.7 MB); friendly error screen; unused files removed; lint errors fixed
 - [x] **Tests:** 14 unit tests for the business rules (`npm test`) and an end-to-end smoke test against the real Supabase project (`npm run test:smoke`)
 
+- [x] **Events (all roles):** Admin → Events (upcoming / past, create, edit, cancel with reason, Going / Can't go / not answered lists, places taken); caregiver and patient Events pages with Going / Can't go; home-page notice for invitations to answer; notifications both ways
+
 **All planned stages are complete.** See section 11 for what a real agency would still add before going live.
 
 ---
@@ -341,8 +357,8 @@ Admins can edit their agency's details but **not the agency code directly**. It 
 ### Automatic tests
 | Command | What it checks |
 |---|---|
-| `npm test` | 14 unit tests of the rules the screens use: repeating visits, clash checks, overdue/part-paid invoices, check-in window and "late" rule, hours worked, UK dates and money |
-| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 48 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency codes at sign-up and when adding an agency). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
+| `npm test` | 17 unit tests of the rules the screens use: repeating visits, clash checks, overdue/part-paid invoices, check-in window and "late" rule, hours worked, UK dates and money, who is invited to an event and places left |
+| `npm run test:smoke` | Signs up a throw-away test agency, carer and family in **your Supabase project** and runs 54 checks of the real flows and security rules (sign-up linking, visits, check-in/out, care notes, concerns, requests, feedback, messages, invoices, payments, who-can-see-what, inactive caregivers, data export, one login across two agencies, agency codes at sign-up and when adding an agency, events: invitations, answers, full events, chosen people, changes and cancellations). Needs "Confirm email" OFF. It prints SQL to delete the test data afterwards. |
 
 ### Manual test scenario: one month at an agency
 
@@ -409,6 +425,13 @@ Use two browsers (or one normal + one private window) so you can watch things ar
 37. **Money alerts.** As admin, mark a draft invoice as **sent**: the patient gets "New invoice INV-2026-0001 · £... due by ...". Record a payment: "Payment received".
 38. **Sign-up alert.** Sign up a new caregiver with the agency code: admins get "... joined as a caregiver".
 39. **Housekeeping.** On any **Notifications** page: click an item (it opens the right page and is marked read), **Mark all as read**, then **Clear read**.
+
+### Events (needs 012)
+40. **Create.** As admin, **Events → New event**: "Safeguarding refresher", next Tuesday 10:00-12:00, "Office training room", **Places 1**, **All caregivers**. Amira gets "You're invited: Safeguarding refresher" and a notice on her home page. Margaret's daughter (patient) sees nothing.
+41. **Answer.** As Amira, **Events → Going**. The admin gets "Amira Khan is going to Safeguarding refresher · 1 going of 1 places" and the event shows **Full**. Tom (another caregiver) sees "Full" and the Going button is disabled; he can still say Can't go.
+42. **Change answer.** Amira switches to **Can't go**: the place frees up and Tom can now say Going.
+43. **Chosen people.** Create "Coffee morning" for **Chosen people** and tick only Margaret. Only she is invited. Edit it and swap her for Amira: Margaret no longer sees it and her answer is removed.
+44. **Move and cancel.** Edit the training's place to "Community hall": everyone still coming gets "Event changed". **Cancel event** with a reason: they get "Event cancelled: ... Trainer is ill." The event moves to **Past and cancelled** and can't be answered or edited.
 
 ---
 

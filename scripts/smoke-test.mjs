@@ -508,6 +508,74 @@ await step('Sign-up with an unknown agency is refused', async () => {
   ok(error, 'signed up with an agency that does not exist');
 });
 
+// ---------- 12. Events (012) ----------
+console.log('\n12. Events: invitations and Going / Can\'t go (needs 012)');
+
+const inDays = (d, h = 10) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t; };
+const eventInput = (over) => ({
+  p_event_id: null, p_title: 'Safeguarding refresher', p_description: 'Bring your ID badge.', p_location: 'Office training room',
+  p_starts_at: inDays(5).toISOString(), p_ends_at: inDays(5, 12).toISOString(), p_audience: 'caregivers', p_capacity: null,
+  p_caregiver_ids: [], p_patient_ids: [], ...over,
+});
+const myEvent = async (c, id) => must(await c.rpc('my_events'), 'my_events').find((e) => e.id === id);
+
+await step('Office creates a caregivers-only event: the carer is invited, the family is not', async () => {
+  ids.training = must(await admin.rpc('save_event', eventInput({})), 'save_event');
+  ok((await notificationsOf(carer)).some((n) => n.type === 'event' && n.title.includes('Safeguarding refresher')), 'carer got no invitation');
+  ok(await myEvent(carer, ids.training), 'carer cannot see the event');
+  ok(!(await myEvent(family, ids.training)), 'family can see a caregivers-only event');
+});
+
+await step('Only the office can create events, and nobody reads the tables directly', async () => {
+  ok((await carer.rpc('save_event', eventInput({ p_title: 'Fake' }))).error, 'a caregiver created an event');
+  ok(must(await carer.from('events').select('id'), 'events').length === 0, 'caregiver reads the events table');
+  ok(must(await family.from('event_responses').select('id'), 'responses').length === 0, 'patient reads the answers table');
+  ok((await carer.rpc('event_people', { p_event_id: ids.training })).error, 'internal event_people can be called');
+  ok((await admin.rpc('save_event', eventInput({ p_starts_at: inDays(-1).toISOString(), p_ends_at: inDays(-1, 12).toISOString() }))).error, 'event in the past was created');
+});
+
+await step('Carer answers Going: the office is told and sees the answer', async () => {
+  ok(must(await carer.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'going' }), 'respond') === 'going', 'answer not saved');
+  ok((await myEvent(carer, ids.training)).my_response === 'going', 'my_response not going');
+  ok((await notificationsOf(admin)).some((n) => n.type === 'event_response'), 'office not told');
+  const ev = must(await admin.from('events').select('event_responses(caregiver_id, response)').eq('id', ids.training).single(), 'admin read');
+  ok(ev.event_responses.some((r) => r.caregiver_id === ids.caregiverId && r.response === 'going'), 'office cannot see the answer');
+  ok((await family.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'going' })).error, 'uninvited patient answered');
+});
+
+await step('Places: when the event is full nobody else can say Going; places cannot go below Going', async () => {
+  must(await admin.rpc('save_event', eventInput({ p_event_id: ids.training, p_audience: 'everyone', p_capacity: 1 })), 'make it everyone, 1 place');
+  ok((await notificationsOf(family)).some((n) => n.type === 'event'), 'family not invited when the audience changed');
+  const fam = await myEvent(family, ids.training);
+  ok(fam && fam.going_count === 1 && fam.capacity === 1, 'family does not see the head count');
+  ok((await family.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'going' })).error, 'said Going to a full event');
+  must(await family.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'not_going' }), "can't go");
+  must(await carer.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'not_going' }), 'carer changes answer');
+  must(await family.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'going' }), 'place freed up');
+  ok((await carer.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'going' })).error, 'carer took a place in a full event');
+});
+
+await step('Chosen people: only they are invited, and their answers go when they are removed', async () => {
+  ids.coffee = must(await admin.rpc('save_event', eventInput({ p_title: 'Coffee morning', p_audience: 'chosen', p_patient_ids: [ids.patientId] })), 'chosen event');
+  ok(await myEvent(family, ids.coffee), 'chosen patient not invited');
+  ok(!(await myEvent(carer, ids.coffee)), 'carer invited although not chosen');
+  must(await family.rpc('respond_to_event', { p_event_id: ids.coffee, p_response: 'going' }), 'answer');
+  must(await admin.rpc('save_event', eventInput({ p_event_id: ids.coffee, p_title: 'Coffee morning', p_audience: 'chosen', p_caregiver_ids: [ids.caregiverId] })), 'swap people');
+  ok(!(await myEvent(family, ids.coffee)), 'removed patient still invited');
+  const ev = must(await admin.from('events').select('event_responses(id)').eq('id', ids.coffee).single(), 'read');
+  ok(ev.event_responses.length === 0, "removed person's answer was kept");
+});
+
+await step('Moving or cancelling an event tells people coming; answering a cancelled event is refused', async () => {
+  must(await admin.rpc('save_event', eventInput({ p_event_id: ids.training, p_audience: 'everyone', p_capacity: 1, p_location: 'Community hall' })), 'move');
+  ok((await notificationsOf(family)).some((n) => n.type === 'event_changed'), 'family (going) not told about the change');
+  must(await admin.rpc('cancel_event', { p_event_id: ids.training, p_reason: 'Trainer is ill.' }), 'cancel');
+  ok((await notificationsOf(family)).some((n) => n.type === 'event_cancelled' && n.body.includes('Trainer is ill.')), 'family not told about the cancellation');
+  ok((await family.rpc('respond_to_event', { p_event_id: ids.training, p_response: 'not_going' })).error, 'answered a cancelled event');
+  ok((await admin.rpc('save_event', eventInput({ p_event_id: ids.training }))).error, 'edited a cancelled event');
+  ok((await admin2.rpc('cancel_event', { p_event_id: ids.coffee, p_reason: '' })).error, 'another agency cancelled the event');
+});
+
 // ---------- Summary ----------
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) console.log('\nFailures:\n - ' + failures.join('\n - '));

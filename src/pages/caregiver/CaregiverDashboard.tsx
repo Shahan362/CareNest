@@ -7,6 +7,7 @@ import CardStat from '@/components/ui/card-stat';
 import { Button } from '@/components/ui/button';
 import MyVisitCard from '@/components/caregiver/MyVisitCard';
 import NotLinkedNotice from '@/components/caregiver/NotLinkedNotice';
+import { EventInvitesNotice } from '@/components/events/MyEventsView';
 import { EmptyState, ErrorState, LoadingState } from '@/components/admin/DataState';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMyVisits } from '@/hooks/data/useCaregiverData';
@@ -129,6 +130,7 @@ const CaregiverDashboard: React.FC = () => {
   return (
     <Layout title="Home" role="caregiver">
       <h2 className="text-xl font-bold mb-4">Hello, {firstName}</h2>
+      <EventInvitesNotice href="/caregiver/events" />
       {body()}
     </Layout>
   );

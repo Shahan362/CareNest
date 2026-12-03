@@ -5,7 +5,9 @@ import { toast } from 'sonner';
 import {
   AlertTriangle,
   Bell,
+  CalendarCheck,
   CalendarClock,
+  CalendarHeart,
   CalendarPlus,
   CalendarX,
   CheckCircle2,
@@ -41,6 +43,10 @@ const ICONS: Record<string, { icon: React.ComponentType<{ className?: string }>;
   payment: { icon: PoundSterling, color: 'text-green-600 bg-green-50' },
   signup: { icon: UserPlus, color: 'text-purple-600 bg-purple-50' },
   message: { icon: MessageSquare, color: 'text-primary bg-primary/10' },
+  event: { icon: CalendarHeart, color: 'text-purple-600 bg-purple-50' },
+  event_changed: { icon: CalendarClock, color: 'text-amber-600 bg-amber-50' },
+  event_cancelled: { icon: CalendarX, color: 'text-red-600 bg-red-50' },
+  event_response: { icon: CalendarCheck, color: 'text-green-600 bg-green-50' },
 };
 
 type Filter = 'all' | 'unread';

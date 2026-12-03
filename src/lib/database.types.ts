@@ -258,3 +258,60 @@ export interface NotificationRow {
   read_at: string | null;
   created_at: string;
 }
+
+// ---------- Events (012_events.sql) ----------
+
+export type EventAudience = 'everyone' | 'caregivers' | 'patients' | 'chosen';
+export type EventStatus = 'scheduled' | 'cancelled';
+export type EventAnswer = 'going' | 'not_going';
+
+export interface EventRow {
+  id: string;
+  agency_id: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  starts_at: string;
+  ends_at: string;
+  audience: EventAudience;
+  /** Number of places; null = no limit. */
+  capacity: number | null;
+  status: EventStatus;
+  cancel_reason: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventInviteRow {
+  caregiver_id: string | null;
+  patient_id: string | null;
+}
+
+export interface EventResponseRow {
+  caregiver_id: string | null;
+  patient_id: string | null;
+  response: EventAnswer;
+  responded_at: string;
+}
+
+/** An event as the office sees it, with the invite list and answers. */
+export interface AdminEventRow extends EventRow {
+  event_invites: EventInviteRow[];
+  event_responses: EventResponseRow[];
+}
+
+/** An event as an invited caregiver / patient sees it (from my_events(): head count only). */
+export interface MyEventRow {
+  id: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  starts_at: string;
+  ends_at: string;
+  capacity: number | null;
+  status: EventStatus;
+  cancel_reason: string | null;
+  going_count: number;
+  my_response: EventAnswer | null;
+}

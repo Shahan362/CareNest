@@ -3,6 +3,7 @@ import { findConflicts, repeatStarts, durationLabel, durationMinutes } from './v
 import { displayStatus, roundMoney, visitHours } from './billing';
 import { checkInState, isLate, workedMinutes, hoursLabel, mapsUrl } from './caregiver';
 import { carerName } from './requests';
+import { canSayGoing, invitedPeople, placesLabel } from './events';
 import { formatGBP, formatDate, ageFromDob } from './format';
 import type { VisitRow } from './database.types';
 
@@ -119,5 +120,43 @@ describe('names and dates (UK)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-13T12:00:00'));
     expect(ageFromDob('1941-03-02')).toBe(85);
+  });
+});
+
+describe('events: who is invited and places (same as the database)', () => {
+  const cg = (id: string, over = {}) => ({ id, first_name: id, last_name: 'C', status: 'active' as const, user_id: 'u-' + id, ...over });
+  const pt = (id: string, over = {}) => ({ id, first_name: id, last_name: 'P', status: 'active' as const, user_id: null, ...over });
+  const carers = [cg('Amira'), cg('Tom', { status: 'inactive' as const })];
+  const patients = [pt('Margaret')];
+
+  it('group audiences invite active people only', () => {
+    const ev = { event_invites: [], event_responses: [] };
+    expect(invitedPeople({ ...ev, audience: 'caregivers' }, carers, patients).map((p) => p.id)).toEqual(['Amira']);
+    expect(invitedPeople({ ...ev, audience: 'patients' }, carers, patients).map((p) => p.id)).toEqual(['Margaret']);
+    expect(invitedPeople({ ...ev, audience: 'everyone' }, carers, patients)).toHaveLength(2);
+  });
+
+  it('chosen events invite only the chosen people, with their answers', () => {
+    const people = invitedPeople(
+      {
+        audience: 'chosen',
+        event_invites: [{ caregiver_id: null, patient_id: 'Margaret' }],
+        event_responses: [{ caregiver_id: null, patient_id: 'Margaret', response: 'going', responded_at: '' }],
+      },
+      carers,
+      patients,
+    );
+    expect(people).toHaveLength(1);
+    expect(people[0]).toMatchObject({ id: 'Margaret', kind: 'patient', answer: 'going', hasLogin: false });
+  });
+
+  it('places: full blocks new Going answers but not people already going', () => {
+    expect(placesLabel(3, 12)).toBe('3 of 12 places taken');
+    expect(placesLabel(11, 12, true)).toBe('1 place left');
+    expect(placesLabel(12, 12)).toBe('Full');
+    expect(placesLabel(5, null)).toBe('');
+    expect(canSayGoing(12, 12, null)).toBe(false);
+    expect(canSayGoing(12, 12, 'going')).toBe(true);
+    expect(canSayGoing(99, null, null)).toBe(true);
   });
 });
