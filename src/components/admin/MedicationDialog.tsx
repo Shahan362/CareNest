@@ -154,7 +154,7 @@ const MedicationDialog: React.FC<{
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Pill className="h-5 w-5" />Medication · {patient.name}</DialogTitle>
           <DialogDescription>
-            Copy the list from the GP or pharmacy. Caregivers sign each dose while checked in; the patient and their family can see the chart.
+            Copy the list from the GP or pharmacy. Caregivers tick each dose on the chart (up to 2 days late); the patient and their family can see the chart.
           </DialogDescription>
         </DialogHeader>
 
