@@ -4,7 +4,7 @@ import { displayStatus, roundMoney, visitHours } from './billing';
 import { checkInState, isLate, workedMinutes, hoursLabel, mapsUrl } from './caregiver';
 import { carerName } from './requests';
 import { canSayGoing, invitedPeople, placesLabel } from './events';
-import { canSignAt, doseState, dosesForDay, isOnChart, parseTimes } from './medication';
+import { canSignAt, canSignDose, doseState, dosesForDay, isOnChart, parseTimes, signedLate } from './medication';
 import type { MedicationRow } from './database.types';
 import { formatGBP, formatDate, ageFromDob } from './format';
 import type { VisitRow } from './database.types';
@@ -194,6 +194,19 @@ describe('medication chart (same rules as the database)', () => {
     expect(doseState(undefined, '2026-11-20', '08:00', now)).toBe('due');
     expect(doseState(undefined, '2026-11-20', '18:00', now)).toBe('later');
     expect(doseState(undefined, '2026-11-19', '18:00', now)).toBe('missed');
+  });
+
+  it('a forgotten dose can be ticked up to 2 days late, never for a future day', () => {
+    const now = new Date('2026-11-20T07:30:00');
+    expect(canSignDose('2026-11-20', '08:00', now)).toBe(true);
+    expect(canSignDose('2026-11-20', '18:00', now)).toBe(false);
+    expect(canSignDose('2026-11-19', '18:00', now)).toBe(true);
+    expect(canSignDose('2026-11-18', '22:00', now)).toBe(true);
+    expect(canSignDose('2026-11-17', '08:00', now)).toBe(false);
+    expect(canSignDose('2026-11-21', null, now)).toBe(false);
+    expect(canSignDose('2026-11-18', null, now)).toBe(true);
+    expect(signedLate({ dose_date: '2026-11-18', recorded_at: '2026-11-19T09:00:00' })).toBe(true);
+    expect(signedLate({ dose_date: '2026-11-19', recorded_at: '2026-11-19T09:00:00' })).toBe(false);
   });
 
   it('reads dose times typed by the office', () => {

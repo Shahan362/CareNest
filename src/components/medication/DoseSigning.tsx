@@ -12,24 +12,24 @@ import { cn } from '@/lib/utils';
 
 /** One fixed-time dose: shows its status and, while checked in, Given / Refused / Not given. */
 const DoseRow: React.FC<{
-  visitId: string;
+  myCaregiverId: string | null;
   med: MedicationRow;
   time: string;
   record: ReturnType<typeof recordFor>;
   canSign: boolean;
-}> = ({ visitId, med, time, record, canSign }) => {
+}> = ({ myCaregiverId, med, time, record, canSign }) => {
   const sign = useSignMedication();
   const [asking, setAsking] = useState<Exclude<DoseOutcome, 'given'> | null>(null);
   const [reason, setReason] = useState('');
   const now = new Date();
   const state = doseState(record, dayKey(now), time, now);
-  // Signed during THIS visit: the carer can still correct it. Signed by someone else: final.
-  const mine = !record || record.visit_id === visitId;
+  // Signed by me: I can still correct it today. Signed by someone else: final.
+  const mine = !record || record.caregiver_id === myCaregiverId;
   const dueYet = canSignAt(time, now);
 
   const submit = async (outcome: DoseOutcome, why?: string) => {
     try {
-      await sign.mutateAsync({ visitId, medicationId: med.id, time, outcome, reason: why });
+      await sign.mutateAsync({ medicationId: med.id, date: dayKey(new Date()), time, outcome, reason: why });
       toast.success(`${med.name} ${time}: ${OUTCOME_LABEL[outcome]}`);
       setAsking(null);
       setReason('');
@@ -94,14 +94,14 @@ const DoseRow: React.FC<{
 };
 
 /** A "when needed" medicine: record each dose given, with the reason. */
-const AsNeededRow: React.FC<{ visitId: string; med: MedicationRow; given: number; canSign: boolean }> = ({ visitId, med, given, canSign }) => {
+const AsNeededRow: React.FC<{ med: MedicationRow; given: number; canSign: boolean }> = ({ med, given, canSign }) => {
   const sign = useSignMedication();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
 
   const submit = async () => {
     try {
-      await sign.mutateAsync({ visitId, medicationId: med.id, time: null, outcome: 'given', reason });
+      await sign.mutateAsync({ medicationId: med.id, date: dayKey(new Date()), time: null, outcome: 'given', reason });
       toast.success(`${med.name}: dose recorded`);
       setOpen(false);
       setReason('');
@@ -127,7 +127,7 @@ const AsNeededRow: React.FC<{ visitId: string; med: MedicationRow; given: number
   );
 };
 
-/** Visit page: today's medication for the patient. Doses can only be signed while checked in. */
+/** Visit page: today's medication for the patient, signed while checked in (the chart on the patient page also works, up to 2 days late). */
 const DoseSigning: React.FC<{ visit: VisitRow }> = ({ visit }) => {
   const today = dayKey(new Date());
   const meds = useMedications(visit.patient_id);
@@ -153,10 +153,10 @@ const DoseSigning: React.FC<{ visit: VisitRow }> = ({ visit }) => {
       )}
       <ul className="divide-y">
         {doses.map((d) => (
-          <DoseRow key={`${d.med.id}-${d.time}`} visitId={visit.id} med={d.med} time={d.time} record={recordFor(recs, d.med.id, today, d.time)} canSign={canSign} />
+          <DoseRow key={`${d.med.id}-${d.time}`} myCaregiverId={visit.caregiver_id} med={d.med} time={d.time} record={recordFor(recs, d.med.id, today, d.time)} canSign={canSign} />
         ))}
         {asNeeded.map((m) => (
-          <AsNeededRow key={m.id} visitId={visit.id} med={m} given={recs.filter((r) => r.medication_id === m.id).length} canSign={canSign} />
+          <AsNeededRow key={m.id} med={m} given={recs.filter((r) => r.medication_id === m.id).length} canSign={canSign} />
         ))}
       </ul>
       {canSign && <p className="text-xs text-muted-foreground mt-2">The time and your name are saved when you sign. Only sign for doses you saw the patient take.</p>}

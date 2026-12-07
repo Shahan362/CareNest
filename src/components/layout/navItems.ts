@@ -48,6 +48,7 @@ export const NAV_ITEMS: Record<Role, NavItem[]> = {
     { label: 'Home', href: '/caregiver', icon: Home, bottom: true },
     { label: 'Schedule', href: '/caregiver/schedule', icon: Calendar, bottom: true },
     { label: 'My Patients', href: '/caregiver/patients', icon: Users, bottom: true },
+    { label: 'Medication', href: '/caregiver/medication', icon: Pill },
     { label: 'Messages', href: '/caregiver/messages', icon: MessageSquare, bottom: true },
     { label: 'Events', href: '/caregiver/events', icon: CalendarHeart },
     { label: 'Notifications', href: '/caregiver/notifications', icon: Bell },

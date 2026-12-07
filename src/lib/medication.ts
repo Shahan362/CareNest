@@ -65,6 +65,24 @@ export function doseState(record: MedicationRecordRow | undefined, day: string, 
 export const canSignAt = (time: string, now: Date) =>
   new Date(`${dayKey(now)}T${time}:00`).getTime() - now.getTime() <= SIGN_EARLY_MINUTES * 60_000;
 
+/** A forgotten dose can still be ticked this many days later (same as the database, 014). */
+export const LATE_DAYS = 2;
+
+/**
+ * True while a dose can still be ticked: from an hour before its time until the end of the day
+ * LATE_DAYS later. `time` is null for "when needed" medicines (any time that day).
+ */
+export function canSignDose(day: string, time: string | null, now: Date): boolean {
+  const today = dayKey(now);
+  const earliest = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - LATE_DAYS));
+  if (day > today || day < earliest) return false;
+  return time === null || day < today || canSignAt(time, now);
+}
+
+/** True when the dose was ticked on a later day than the dose itself. */
+export const signedLate = (r: Pick<MedicationRecordRow, 'dose_date' | 'recorded_at'>) =>
+  dayKey(new Date(r.recorded_at)) > r.dose_date;
+
 /** "08:00, 13:00, 18:00" or "When needed" */
 export const timesLabel = (m: Pick<MedicationRow, 'as_needed' | 'times'>) =>
   m.as_needed ? 'When needed' : m.times.map(hhmm).join(', ');

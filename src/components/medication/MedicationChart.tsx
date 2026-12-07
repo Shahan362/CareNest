@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { addDays, addWeeks, format, parseISO, startOfWeek } from 'date-fns';
-import { Check, ChevronLeft, ChevronRight, Minus, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Minus, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/admin/DataState';
 import { useMedicationRecords, useMedications } from '@/hooks/data/useMedication';
 import type { MedicationRecordRow, MedicationRow } from '@/lib/database.types';
 import { formatDate, formatTime } from '@/lib/format';
-import { OUTCOME_LABEL, OUTCOME_STYLE, dayKey, doseState, hhmm, isOnChart, recordFor, timesLabel, type DoseState } from '@/lib/medication';
+import { OUTCOME_LABEL, OUTCOME_STYLE, canSignDose, dayKey, doseState, hhmm, isOnChart, recordFor, signedLate, timesLabel, type DoseState } from '@/lib/medication';
+import SignDoseDialog, { type DoseTarget } from '@/components/medication/SignDoseDialog';
 import { cn } from '@/lib/utils';
 
 const WEEK = { weekStartsOn: 1 as const };
@@ -34,7 +35,7 @@ export const RecordLine: React.FC<{ r: MedicationRecordRow }> = ({ r }) => (
     <span className="font-medium">{r.medication_name}</span>
     <span className="text-gray-600">{r.dose}</span>
     <span className="text-gray-600">
-      · {r.dose_time ? `${hhmm(r.dose_time)} dose, ` : 'when needed, '}signed {formatTime(r.recorded_at)} by {r.recorded_by_name}
+      · {r.dose_time ? `${hhmm(r.dose_time)} dose, ` : 'when needed, '}signed {signedLate(r) ? `late, on ${formatDate(r.recorded_at)} at ` : ''}{formatTime(r.recorded_at)} by {r.recorded_by_name}
     </span>
     {r.reason && <span className="w-full text-gray-700 pl-1">“{r.reason}”</span>}
   </li>
@@ -61,8 +62,10 @@ export const MedicineList: React.FC<{ meds: MedicationRow[]; emptyText?: string 
 /**
  * The medication chart (MAR) for one patient, a week at a time: one row per medicine and dose time,
  * one column per day. Used by the office, caregivers and the patient.
+ * With `myCaregiverId` (caregivers only) open doses are tick boxes: today's from an hour before,
+ * and forgotten ones up to 2 days late. The database decides who may sign which day.
  */
-const MedicationChart: React.FC<{ patientId: string }> = ({ patientId }) => {
+const MedicationChart: React.FC<{ patientId: string; myCaregiverId?: string | null }> = ({ patientId, myCaregiverId }) => {
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date(), WEEK));
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const from = dayKey(days[0]);
@@ -70,6 +73,7 @@ const MedicationChart: React.FC<{ patientId: string }> = ({ patientId }) => {
   const meds = useMedications(patientId);
   const records = useMedicationRecords(patientId, from, to);
   const [selected, setSelected] = useState<string | null>(null);
+  const [target, setTarget] = useState<DoseTarget | null>(null);
   const now = new Date();
   const today = dayKey(now);
 
@@ -136,25 +140,40 @@ const MedicationChart: React.FC<{ patientId: string }> = ({ patientId }) => {
                     if (!isOnChart(med, k)) return <td key={k} className="p-1 text-center text-gray-300">·</td>;
                     if (time === null) {
                       const given = recs.filter((r) => r.medication_id === med.id && r.dose_date === k).length;
+                      const canAdd = !!myCaregiverId && canSignDose(k, null, now);
                       return (
                         <td key={k} className="p-1">
-                          <button type="button" onClick={() => setSelected(k)} className={cn('w-full h-8 rounded', given && 'bg-green-100 text-green-800 text-xs font-semibold')}>
-                            {given ? `${given}×` : ''}
+                          <button
+                            type="button"
+                            title={canAdd ? 'Record a dose given' : undefined}
+                            onClick={() => { setSelected(k); if (canAdd) setTarget({ med, day: k, time: null }); }}
+                            className={cn('w-full h-8 rounded', given ? 'bg-green-100 text-green-800 text-xs font-semibold' : canAdd && 'border border-dashed border-gray-300 text-gray-400 hover:bg-gray-50')}
+                          >
+                            {given ? `${given}×` : canAdd ? <Plus className="h-3.5 w-3.5 mx-auto" /> : ''}
                           </button>
                         </td>
                       );
                     }
                     const rec = recordFor(recs, med.id, k, time);
                     const state = doseState(rec, k, time, now);
+                    const tickable = !!myCaregiverId && canSignDose(k, time, now) && (!rec || rec.caregiver_id === myCaregiverId);
+                    const late = rec && signedLate(rec);
                     return (
                       <td key={k} className="p-1">
                         <button
                           type="button"
-                          title={rec ? `${OUTCOME_LABEL[rec.outcome]} at ${formatTime(rec.recorded_at)} by ${rec.recorded_by_name}${rec.reason ? `: ${rec.reason}` : ''}` : CELL[state].label}
-                          onClick={() => setSelected(k)}
-                          className={cn('w-full h-8 rounded', CELL[state].className)}
+                          title={rec
+                            ? `${OUTCOME_LABEL[rec.outcome]}${late ? ' (ticked late)' : ''} at ${formatTime(rec.recorded_at)} by ${rec.recorded_by_name}${rec.reason ? `: ${rec.reason}` : ''}`
+                            : tickable ? 'Tap to tick' : CELL[state].label}
+                          onClick={() => { setSelected(k); if (tickable) setTarget({ med, day: k, time, record: rec }); }}
+                          className={cn(
+                            'relative w-full h-8 rounded',
+                            !rec && tickable ? 'border-2 border-gray-400 bg-white hover:border-primary hover:bg-blue-50' : CELL[state].className,
+                            rec && tickable && 'ring-1 ring-inset ring-gray-300',
+                          )}
                         >
-                          <CellIcon state={state} />
+                          {!rec && tickable ? null : <CellIcon state={state} />}
+                          {late && <span className="absolute top-0 right-0.5 text-[9px] font-bold text-amber-700">L</span>}
                         </button>
                       </td>
                     );
@@ -171,6 +190,8 @@ const MedicationChart: React.FC<{ patientId: string }> = ({ patientId }) => {
         <span className="flex items-center gap-1"><span className="font-bold text-amber-800">R</span> Refused</span>
         <span className="flex items-center gap-1"><X className="h-3.5 w-3.5 text-red-700" /> Not given</span>
         <span className="flex items-center gap-1"><Minus className="h-3.5 w-3.5" /> Not signed</span>
+        <span className="flex items-center gap-1"><span className="font-bold text-amber-700">L</span> Ticked late</span>
+        {myCaregiverId && <span className="flex items-center gap-1"><span className="inline-block h-3.5 w-3.5 rounded-sm border-2 border-gray-400" /> Tap to tick (up to 2 days late)</span>}
         <span>Tap a day for details</span>
       </div>
 
@@ -184,6 +205,8 @@ const MedicationChart: React.FC<{ patientId: string }> = ({ patientId }) => {
           )}
         </div>
       )}
+
+      <SignDoseDialog target={target} onClose={() => setTarget(null)} />
     </div>
   );
 };

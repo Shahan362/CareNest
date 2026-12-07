@@ -109,14 +109,18 @@ export function useDeleteMedication() {
 
 // ---------- Caregiver ----------
 
+/**
+ * Signs one dose (014_medication_ticks.sql): from the chart or the visit page. Works for today and
+ * up to 2 days back; the database checks the caregiver had a visit with the patient that day.
+ */
 export function useSignMedication() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (a: { visitId: string; medicationId: string; time: string | null; outcome: DoseOutcome; reason?: string }) =>
+    mutationFn: async (a: { medicationId: string; date: string; time: string | null; outcome: DoseOutcome; reason?: string }) =>
       unwrap(
         await supabase.rpc('sign_medication', {
-          p_visit_id: a.visitId,
           p_medication_id: a.medicationId,
+          p_dose_date: a.date,
           p_dose_time: a.time,
           p_outcome: a.outcome,
           p_reason: a.reason ?? null,
